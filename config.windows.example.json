@@ -1,0 +1,23 @@
+{
+  "role": "server",
+  "name": "windows",
+  "peer_name": "mac",
+  "token": "请改成两端一致的随机口令",
+  "hotkey": "ctrl+alt+f12",
+  "network": {
+    "listen_host": "0.0.0.0",
+    "port": 47800
+  },
+  "inbox_dir": "",
+  "clipboard_sync": true,
+  "display": {
+    "mode": "builtin",
+    "monitor": "",
+    "value_peer": "",
+    "value_local": "",
+    "command_to_peer": "",
+    "command_to_local": "",
+    "proxy_switch": false,
+    "span_position": "right"
+  }
+}

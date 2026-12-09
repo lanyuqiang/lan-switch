@@ -1,0 +1,41 @@
+# 本地虚拟环境与依赖运行时（体积大、应由脚本重建）
+.venv/
+venv/
+.tools/
+__pycache__/
+*.py[cod]
+.pyinstaller/
+build-service/
+build-service-*/
+dist/
+dist-final/
+dist-gui/
+dist-gui2/
+dist-service/
+dist-service-*/
+build-final/
+build-gui/
+build-gui2/
+build/payload/
+build/payload.bin
+build/payload.zip
+build/payload_bin.o
+build/payload_zip.o
+build/lan-switch-installer*.exe
+build/局域网双机协同/
+
+# 用户真实配置（可能含口令）；仓库只保留示例
+config.json
+*.log
+inbox/
+*.pem
+*.key
+
+# 解压出来的交付目录（仓库直接保留 zip/exe 成品）
+局域网双机协同-Mac版-后台服务/
+交付包-*/
+*.app/
+
+# 系统文件
+.DS_Store
+Thumbs.db

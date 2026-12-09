@@ -1,0 +1,12 @@
+# Windows 批处理必须保持 CRLF，否则 cmd.exe 会解析出错
+*.bat text eol=crlf
+*.ps1 text eol=crlf
+
+# macOS 启动脚本保持 LF + 可执行位
+*.command text eol=lf
+
+# 成品二进制，禁止换行转换
+*.exe binary
+*.zip binary
+*.app binary
+*.ico binary

@@ -1,0 +1,20 @@
+{
+  "role": "client",
+  "name": "mac",
+  "peer_name": "windows",
+  "token": "请改成两端一致的随机口令",
+  "hotkey": "ctrl+alt+f12",
+  "network": {
+    "peer_ip": "192.168.20.50",
+    "port": 47800
+  },
+  "inbox_dir": "",
+  "clipboard_sync": true,
+  "display": {
+    "mode": "builtin",
+    "command_to_peer": "",
+    "command_to_local": "",
+    "proxy_switch": true,
+    "span_position": "right"
+  }
+}

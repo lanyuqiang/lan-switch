@@ -247,6 +247,38 @@ def list_monitors() -> list[dict]:
     return out
 
 
+def get_input_source(monitor_key: str = "") -> tuple[int | None, str]:
+    """只读当前 VCP 0x60. 返回 (当前值, 详情), 绝不写 VCP.
+
+    monitor_key 为空 / auto / primary 时取第一块可读取的物理显示器; 这与
+    set_input_source() 的目标选择规则一致. 读取失败时返回 (None, 原因),
+    调用方必须保持原状态, 不能据此转移焦点.
+    """
+    if sys.platform != "win32" or _dxva2 is None:
+        return None, _load_error or "内置 DDC 不可用"
+    wanted = (monitor_key or "").strip()
+    auto = wanted.lower() in ("", "auto", "primary", "主显示器")
+    last_error = "没有检测到可读取的物理显示器"
+    for hmon, dev in _enum_hmonitors():
+        arr, n, err = _physical(hmon)
+        if arr is None:
+            last_error = err
+            continue
+        try:
+            for i in range(n):
+                key = f"{dev or 'DISPLAY'}#{i}"
+                if not auto and key != wanted:
+                    continue
+                value, verr = _read_vcp(arr[i].hPhysicalMonitor)
+                if value is None:
+                    last_error = f"{key}: {verr}"
+                    continue
+                return value, f"{key}: VCP 60 当前输入源值 = {value}"
+        finally:
+            _destroy(n, arr)
+    return None, last_error
+
+
 def probe() -> dict:
     """只读探测: 给网页「探测显示器」按钮用, 绝不写 VCP."""
     if sys.platform != "win32":

@@ -63,6 +63,15 @@ class PlatformBackend:
         """是否吞掉本地输入 (焦点交给对端时为 True)."""
         self._swallow = enabled
 
+    # --- 显示器输入源只读查询 ---
+    def read_input_source(self, key: str = "") -> tuple[int | None, str]:
+        """读取当前 VCP 0x60 (只读). 不支持时返回 (None, 原因).
+
+        仅 Windows 内置 DDC 后端实现; 其它平台返回不可用, 调用方必须
+        保持原焦点不变, 绝不能把"读不到"当成"焦点在本机".
+        """
+        return None, "当前平台不支持只读 DDC 查询"
+
     # --- 注入 (收到对端事件后调用) ---
     def inject_key(self, name: str, down: bool, mods: dict[str, bool]) -> None:
         raise NotImplementedError

@@ -259,6 +259,9 @@ class App:
         # 未完成的代切请求 (rid -> focus). 收到回执前绝不转移焦点/吞键鼠.
         self._switch_pending: dict | None = None
         self._switch_lock = threading.Lock()
+        # 启动/重连时的显示器输入源查询 (rid + 时间). 拿到明确回执前
+        # 一律保持"焦点在本机"的安全默认值, 绝不吞本机键鼠.
+        self._focus_probe: dict | None = None
         self._notice = {"text": "", "ok": True, "ts": 0.0}
 
     # ---------- GUI 支持 ----------
@@ -463,10 +466,107 @@ class App:
                 owner=self.self_name,
                 clipboard=self._clip_signature(),
             ))
+            self._query_display_focus()
+
+    def _query_display_focus(self) -> None:
+        """客户端连接后只读查询显示器真实输入源 (不改变任何状态).
+
+        仅在 Windows 代切 + 内置 DDC 模式下有意义: Windows 端能读到
+        VCP 0x60, 回执里告诉 Mac 当前屏幕究竟显示哪一端. 跨屏/外部命令
+        模式无可靠只读接口, 直接跳过, 保持"焦点在本机"的安全默认值.
+        """
+        display = self.config.get("display", {})
+        if self.span_mode or not self.proxy_switch:
+            return
+        if display.get("mode", "builtin") != "builtin":
+            return
+        if self.net is None or not self.net.is_connected():
+            return
+        rid = uuid.uuid4().hex
+        self._focus_probe = {"rid": rid, "ts": time.time()}
+        self.net.send(make_message(MsgType.FOCUS_QUERY, rid=rid))
+
+    def _handle_focus_query(self, msg: dict) -> None:
+        """服务端 (Windows) 只读 DDC, 把当前输入源对应的端点回给客户端.
+
+        DDC 读取放到后台线程, 不阻塞网络接收; 读不到 / 值不在配置里 /
+        两个值相同 -- 一律回 ok=False, 调用端保持原状.
+        """
+        rid = str(msg.get("rid", ""))
+        display = self.config.get("display", {})
+
+        def work() -> None:
+            ok = False
+            focus = ""
+            value = None
+            detail = ""
+            try:
+                if self.span_mode or display.get("mode", "builtin") != "builtin":
+                    detail = "当前模式不提供只读输入源查询"
+                elif self.backend is None:
+                    detail = "平台后端未初始化"
+                else:
+                    peer_raw = display.get("value_peer", "")
+                    local_raw = display.get("value_local", "")
+                    peer_val = int(peer_raw)
+                    local_val = int(local_raw)
+                    if peer_val == local_val:
+                        detail = "切到 Mac / 切回 Windows 的输入源值相同，无法判断"
+                    else:
+                        value, detail = self.backend.read_input_source(
+                            str(display.get("monitor", "") or ""))
+                        if value is None:
+                            detail = f"读取显示器输入源失败：{detail}"
+                        elif value == peer_val:
+                            ok, focus = True, self.peer_name
+                        elif value == local_val:
+                            ok, focus = True, self.self_name
+                        else:
+                            detail = (f"当前输入源值 {value} 与配置的 "
+                                      f"{peer_val}/{local_val} 都不匹配")
+            except (TypeError, ValueError):
+                detail = "输入源值配置不是有效数字"
+            except Exception as exc:
+                detail = f"查询输入源异常：{exc}"
+            if ok and self.running and self.net is not None and self.net.is_connected():
+                # DDC 只读确认了屏幕实际在哪端, 两端都应据此对齐焦点:
+                # 屏幕在 Mac -> Windows 转发键鼠; 屏幕在 Windows -> 放行.
+                self._apply_switch(focus, as_initiator=True)
+            if self.net is not None:
+                self.net.send(make_message(
+                    MsgType.FOCUS_REPLY, rid=rid, ok=ok,
+                    focus=focus, value=value, detail=detail))
+
+        threading.Thread(target=work, name="focus-query", daemon=True).start()
+
+    def _handle_focus_reply(self, msg: dict) -> None:
+        """客户端收到只读回执: 明确匹配才同步焦点, 失败保持本机.
+
+        这是启动阶段唯一允许"非用户主动切换"改变 owner 的路径. 它只反映
+        显示器已经在哪一端, 不写 VCP; 且不启用跨屏/外部命令模式.
+        """
+        probe = self._focus_probe
+        if probe is None or str(msg.get("rid", "")) != probe.get("rid"):
+            return                      # 迟到的旧回执 / 重复回执
+        self._focus_probe = None
+        if time.time() - float(probe.get("ts", 0)) > 15:
+            return
+        focus = str(msg.get("focus", ""))
+        if not bool(msg.get("ok")) or focus not in (self.self_name, self.peer_name):
+            log.info("display focus probe failed: %s", msg.get("detail", ""))
+            self.set_notice("未能读取显示器实际输入源，焦点保持在本机。", False)
+            return
+        if self.span_mode or not self.proxy_switch:
+            return
+        # 用 as_initiator=True 同步输入接管: 若屏幕确实在 Windows,
+        # Mac 应把键鼠转发出去; 若在本机则完全放行.
+        self._apply_switch(focus, as_initiator=True)
+        self.set_notice(f"已按显示器输入源同步焦点：{focus}。")
 
     def on_disconnected(self) -> None:
         log.warning("peer disconnected, releasing input capture")
         self._input_capture = False   # 断线立即放行本机键鼠
+        self._focus_probe = None      # 断线后旧查询回执一律作废
         with self._switch_lock:
             self._switch_pending = None  # 未完成的代切请求作废
         self._set_owner(self.self_name)
@@ -483,6 +583,10 @@ class App:
             self._handle_switch_request(msg)
         elif kind == MsgType.SWITCH_RESULT:
             self._handle_switch_result(msg)
+        elif kind == MsgType.FOCUS_QUERY:
+            self._handle_focus_query(msg)
+        elif kind == MsgType.FOCUS_REPLY:
+            self._handle_focus_reply(msg)
         elif kind == MsgType.STATE and self.role == "server":
             # 客户端连接时宣告的初始焦点只用于同步剪贴板签名, 不改变
             # 服务端焦点: 否则服务端被「抢焦点」后既无法主动切换, 又会

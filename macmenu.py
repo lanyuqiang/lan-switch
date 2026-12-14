@@ -1,8 +1,9 @@
 """macOS 顶部菜单栏状态项（后台常驻模式的界面入口）。
 
-用 pystray（在 macOS 上就是 NSStatusItem）+ PIL 画彩色状态点，并通过
-NSStatusItem 的原生 title 显示中文状态文字。整个模块不 import tkinter，
-因此不会因为 _tkinter / Tcl 缺失导致 .app 启动即退出。
+用 pystray（在 macOS 上就是 NSStatusItem）+ PIL 画图标：焦点在本机显示
+苹果图标，在对端显示 Windows 图标；菜单栏只显示图标不显示文字，中文状态
+放到悬浮提示（tooltip）里。整个模块不 import tkinter，因此不会因为
+_tkinter / Tcl 缺失导致 .app 启动即退出。
 
 主线程跑 icon.run()（NSApplication run loop），引擎、键鼠后端、网络、
 剪贴板、网页配置服务全部在后台线程；关闭浏览器标签页只关界面，不停服务。
@@ -77,6 +78,51 @@ def _dot_image(key: str):
     return img
 
 
+def _icon_canvas(size: int = 22, scale: int = 4):
+    """高分辨率画布 + 缩放后的坐标转换器（抗锯齿，不依赖字体）。"""
+    from PIL import Image, ImageDraw
+    img = Image.new("RGBA", (size * scale, size * scale), (0, 0, 0, 0))
+    return img, ImageDraw.Draw(img), lambda *pts: tuple(int(p * scale) for p in pts)
+
+
+def _apple_image():
+    """苹果剪影（焦点在本机）。使用纯色 alpha，macOS 会按主题自动着色。"""
+    from PIL import Image
+    img, draw, s = _icon_canvas()
+    white = (255, 255, 255, 255)
+    clear = (0, 0, 0, 0)
+    # 果身：下圆 + 左右两瓣，再挖出右侧缺口（苹果标志的 bite）。
+    draw.ellipse(s(3, 7, 19, 21), fill=white)
+    draw.ellipse(s(3, 5, 13, 15), fill=white)
+    draw.ellipse(s(11, 5, 20, 15), fill=white)
+    draw.ellipse(s(17, 8, 25, 16), fill=clear)
+    # 叶片
+    draw.polygon(s(12, 7, 16, 2, 20, 3, 14, 9), fill=white)
+    return img.resize((22, 22), Image.LANCZOS)
+
+
+def _windows_image():
+    """Windows 四格窗口图标（焦点在对端）。"""
+    from PIL import Image
+    img, draw, s = _icon_canvas()
+    white = (255, 255, 255, 255)
+    # 轻微透视的四块窗格，中间留缝。
+    draw.polygon(s(2, 6, 10, 5, 10, 11, 2, 11.5), fill=white)
+    draw.polygon(s(12, 4.8, 20, 4, 20, 11, 12, 11), fill=white)
+    draw.polygon(s(2, 13, 10, 12.5, 10, 19, 2, 18.5), fill=white)
+    draw.polygon(s(12, 12, 20, 11.5, 20, 19, 12, 20), fill=white)
+    return img.resize((22, 22), Image.LANCZOS)
+
+
+def _status_image(key: str):
+    """焦点状态用平台图标；未连接/异常仍用状态点。"""
+    if key == "self":
+        return _apple_image()
+    if key == "peer":
+        return _windows_image()
+    return _dot_image(key)
+
+
 class MacMenuBar:
     """顶部菜单栏图标 + 菜单；run() 阻塞主线程直到用户退出。"""
 
@@ -91,7 +137,7 @@ class MacMenuBar:
         self._last_title: str | None = None
         self.icon = pystray.Icon(
             "lan-switch",
-            _dot_image("off"),
+            _status_image("off"),
             "局域网双机协同",
             menu=pystray.Menu(
                 pystray.MenuItem(lambda item=None: f"引擎：{self._st('engine')}",
@@ -146,13 +192,21 @@ class MacMenuBar:
 
         def apply() -> None:
             try:
-                self.icon.icon = _dot_image(key)
+                self.icon.icon = _status_image(key)
+                # pystray 的 darwin 后端把 title 用作 tooltip，不再设置
+                # NSStatusItem 原生标题：菜单栏只显示苹果/Windows 图标。
                 self.icon.title = f"局域网双机协同 {version.APP_VERSION} - {title}"
-                # pystray 的 darwin 后端只把 title 用作 tooltip；
-                # 这里再设置 NSStatusItem 的原生标题，深浅色模式自动适配。
+                # 旧版本曾在菜单栏写过文字，升级后要主动清空，避免残留。
                 item = getattr(self.icon, "_status_item", None)
                 if item is not None:
-                    item.button().setTitle_(title)
+                    item.button().setTitle_("")
+                    # 模板图标让 macOS 按深/浅色菜单栏自动着色。
+                    image = getattr(self.icon, "_icon_image", None)
+                    if image is not None:
+                        try:
+                            image.setTemplate_(True)
+                        except Exception:
+                            pass
             except Exception:
                 log.debug("status item update failed", exc_info=True)
 

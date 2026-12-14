@@ -30,6 +30,10 @@ class MsgType:
     STATE = "state"          # 状态同步
     SWITCH_REQUEST = "switch_request"  # 请对端代执行 DDC 切换 (rid/focus)
     SWITCH_RESULT = "switch_result"    # 代切结果回执, 成功后才允许转移焦点
+    # 启动/重连时客户端查询显示器当前输入源, 服务端只读 DDC 回执,
+    # 让菜单栏焦点与实际显示端一致. 绝不写 VCP.
+    FOCUS_QUERY = "focus_query"
+    FOCUS_REPLY = "focus_reply"
     # 跨屏协同模式: 不切显示器输入源, 两端各显示各的屏, 鼠标滑到拼接边缘
     # 时转移键鼠焦点. focus 为新的焦点端, u 是光标沿交界边的相对位置(0~1),
     # 接收端据此把光标放到交界边缘内侧, 保证跨屏手感连续.

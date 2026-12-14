@@ -4,7 +4,7 @@
 网页页脚或托盘提示, 就能确认自己用的是不是最新包.
 """
 
-APP_VERSION = "1.5.1"
-BUILD_ID = "2026-12-09 09:00"
+APP_VERSION = "1.5.2"
+BUILD_ID = "2026-12-14 13:20"
 
 VERSION_STRING = f"{APP_VERSION} ({BUILD_ID})"

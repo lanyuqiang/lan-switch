@@ -698,5 +698,17 @@ class WinBackend(PlatformBackend):
             return False, f"内置 DDC 失败（{detail}）；外部命令也失败（{fb_detail}）"
         return False, detail
 
+    def read_input_source(self, key: str = "") -> tuple[int | None, str]:
+        """只读查询 VCP 0x60: 启动时给 Mac 判断屏幕实际在哪一端.
+
+        只走内置 DDC, 绝不执行外部切换命令, 也不写 VCP. 读取失败返回
+        (None, 原因), App 层会保持原焦点 / 本机键鼠不变.
+        """
+        try:
+            import ddcwin
+            return ddcwin.get_input_source(key)
+        except Exception as exc:
+            return None, f"内置 DDC 模块异常：{exc}"
+
     def screen_size(self) -> tuple[int, int]:
         return user32.GetSystemMetrics(0), user32.GetSystemMetrics(1)
